@@ -27,6 +27,7 @@ namespace VelsatBackendAPI.Data.Repositories
         private readonly Lazy<IGeocercaRepository> _geocercaRepository;
         private readonly Lazy<IGeocercasRepository> _geocercasRepository;
         private readonly Lazy<IGeocercasVehiculosRepository> _geocercasVehiculosRepository;
+        private readonly Lazy<IConfiguracionRepository> _configuracionRepository;
 
         private bool _disposed = false;
         private readonly object _lockObject = new object();
@@ -55,6 +56,8 @@ namespace VelsatBackendAPI.Data.Repositories
             _geocercasRepository = new Lazy<IGeocercasRepository>(() => new GeocercasRepository(DefaultConnection, null));
 
             _geocercasVehiculosRepository = new Lazy<IGeocercasVehiculosRepository>(() => new GeocercasVehiculosRepository(DefaultConnection, null));
+
+            _configuracionRepository = new Lazy<IConfiguracionRepository>(() => new ConfiguracionRepository(DefaultConnection, null));
 
         }
 
@@ -194,6 +197,16 @@ namespace VelsatBackendAPI.Data.Repositories
                 if (_disposed)
                     throw new ObjectDisposedException(nameof(ReadOnlyUnitOfWork));
                 return _geocercasVehiculosRepository.Value;
+            }
+        }
+
+        public IConfiguracionRepository ConfiguracionRepository
+        {
+            get
+            {
+                if (_disposed)
+                    throw new ObjectDisposedException(nameof(ReadOnlyUnitOfWork));
+                return _configuracionRepository.Value;
             }
         }
 

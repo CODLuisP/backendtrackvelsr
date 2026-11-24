@@ -58,6 +58,8 @@ builder.Services.AddScoped<IReadOnlyUnitOfWork, ReadOnlyUnitOfWork>();
 
 builder.Services.AddSingleton<IUnitOfWorkFactory, UnitOfWorkFactory>();
 
+builder.Services.AddHttpClient<ICorreoService, CorreoService>();
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowSpecificOrigin", builder =>
