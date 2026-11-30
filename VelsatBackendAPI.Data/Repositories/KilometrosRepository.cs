@@ -153,8 +153,16 @@ namespace VelsatBackendAPI.Data.Repositories
                 };
             }
 
-            var datosHistoricos = ConsultarHistoricosKmAll(accountID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
-            var datosEventData = ConsultarEventDataKmAll(accountID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
+            // La lista de unidades se envía explícita en cada consulta para que MySQL use la
+            // clave primaria (accountID, deviceID, timestamp). Con una subconsulta solo
+            // acota por accountID y recorre la tabla de toda la semana.
+            var deviceIDs = _defaultConnection.Query<string>(
+                "select deviceID from device where accountID = @AccountID",
+                new { AccountID = accountID },
+                transaction: _defaultTransaction).ToList();
+
+            var datosHistoricos = ConsultarHistoricosKmAll(accountID, deviceIDs, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
+            var datosEventData = ConsultarEventDataKmAll(accountID, deviceIDs, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
 
             var lista = CombinarKilometros(datosHistoricos, datosEventData);
 
@@ -179,7 +187,7 @@ namespace VelsatBackendAPI.Data.Repositories
             return kilometrosReporting;
         }
 
-        private List<KilometrosRecorridos> ConsultarHistoricosKmAll(string accountID, int unixFechaInicio, int unixFechaFin)
+        private List<KilometrosRecorridos> ConsultarHistoricosKmAll(string accountID, List<string> deviceIDs, int unixFechaInicio, int unixFechaFin)
         {
             const string sql = "select tabla from historicos where timeini <= @FechafinUnix and timefin >= @FechainiUnix";
             var nombresTablas = _defaultConnection.Query<Historicos>(sql, new { FechainiUnix = unixFechaInicio, FechafinUnix = unixFechaFin }, transaction: _defaultTransaction).ToList();
@@ -191,12 +199,13 @@ namespace VelsatBackendAPI.Data.Repositories
                 string consultaTabla = nombreTabla.Tabla;
 
                 string sqlR = $"select deviceID, MAX(odometerKM) AS maximo, MIN(odometerKM) AS minimo " +
-                    $"from {consultaTabla} where deviceID in (select deviceID from gts.device where accountID=@AccountID) and timestamp between @FechainiUnix and @FechafinUnix group by deviceID";
+                    $"from {consultaTabla} where accountID = @AccountID and deviceID in @DeviceIDs and timestamp between @FechainiUnix and @FechafinUnix group by deviceID";
 
                 var parameters = new DynamicParameters();
                 parameters.Add("FechainiUnix", unixFechaInicio);
                 parameters.Add("FechafinUnix", unixFechaFin);
                 parameters.Add("AccountID", accountID);
+                parameters.Add("DeviceIDs", deviceIDs);
 
                 var datosTabla = _secondConnection.Query<KilometrosRecorridos>(sqlR, parameters, transaction: _secondTransaction).ToList();
                 lista.AddRange(datosTabla);
@@ -205,15 +214,16 @@ namespace VelsatBackendAPI.Data.Repositories
             return lista;
         }
 
-        private List<KilometrosRecorridos> ConsultarEventDataKmAll(string accountID, int unixFechaInicio, int unixFechaFin)
+        private List<KilometrosRecorridos> ConsultarEventDataKmAll(string accountID, List<string> deviceIDs, int unixFechaInicio, int unixFechaFin)
         {
             string sqlEventData = $"select deviceID, MAX(odometerKM) AS maximo, MIN(odometerKM) AS minimo " +
-                $"from eventdata where deviceID in (select deviceID from device where accountID=@AccountID) and timestamp between @FechainiUnix and @FechafinUnix group by deviceID";
+                $"from eventdata where accountID = @AccountID and deviceID in @DeviceIDs and timestamp between @FechainiUnix and @FechafinUnix group by deviceID";
 
             var parameters = new DynamicParameters();
             parameters.Add("FechainiUnix", unixFechaInicio);
             parameters.Add("FechafinUnix", unixFechaFin);
             parameters.Add("AccountID", accountID);
+            parameters.Add("DeviceIDs", deviceIDs);
 
             return _defaultConnection.Query<KilometrosRecorridos>(sqlEventData, parameters, transaction: _defaultTransaction).ToList();
         }
