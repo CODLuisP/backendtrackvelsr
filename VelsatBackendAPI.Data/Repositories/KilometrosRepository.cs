@@ -56,32 +56,14 @@ namespace VelsatBackendAPI.Data.Repositories
                 };
             }
 
-            // La depuración diaria mueve a historicos, con un retraso de 7 días, el registro
-            // del día calendario correspondiente (hoy - 7). Todo lo posterior a ese día
-            // (los últimos 6 días hasta hoy) aún no ha sido migrado y sigue en eventdata.
-            DateTime diaLimite = DateTime.Now.Date.AddDays(-7);
-            int unixLimite = DateUnix(diaLimite.ToString("dd/MM/yyyy") + " 23:59");
+            // La depuración mueve los registros de eventdata a las tablas de historicos, pero
+            // no se puede asumir en qué fecha lo hace. Por eso se consultan siempre ambos
+            // orígenes. El máximo y mínimo de odómetro deben combinarse por dispositivo,
+            // no concatenarse.
+            var datosHistoricos = ConsultarHistoricosKm(accountID, deviceID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
+            var datosEventData = ConsultarEventDataKm(accountID, deviceID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
 
-            List<KilometrosRecorridos> lista;
-
-            if (resultadoDias.UnixFechaFin <= unixLimite)
-            {
-                lista = ConsultarHistoricosKm(accountID, deviceID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
-            }
-            else if (resultadoDias.UnixFechaInicio > unixLimite)
-            {
-                lista = ConsultarEventDataKm(accountID, deviceID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
-            }
-            else
-            {
-                // El rango solicitado cruza el límite de depuración: una parte está en
-                // historicos y la parte más reciente todavía está en eventdata. El máximo y
-                // mínimo de odómetro deben combinarse por dispositivo, no concatenarse.
-                var datosHistoricos = ConsultarHistoricosKm(accountID, deviceID, resultadoDias.UnixFechaInicio, unixLimite);
-                var datosEventData = ConsultarEventDataKm(accountID, deviceID, unixLimite + 1, resultadoDias.UnixFechaFin);
-
-                lista = CombinarKilometros(datosHistoricos, datosEventData);
-            }
+            var lista = CombinarKilometros(datosHistoricos, datosEventData);
 
             var kilometrosReporting = new KilometrosReporting
             {
@@ -110,11 +92,6 @@ namespace VelsatBackendAPI.Data.Repositories
 
             var nombresTablas = _defaultConnection.Query<Historicos>(sql, new { FechainiUnix = unixFechaInicio, FechafinUnix = unixFechaFin }, transaction: _defaultTransaction).ToList();
 
-            if (nombresTablas.Count == 0)
-            {
-                return ConsultarEventDataKm(accountID, deviceID, unixFechaInicio, unixFechaFin);
-            }
-
             var lista = new List<KilometrosRecorridos>();
 
             foreach (var nombreTabla in nombresTablas)
@@ -142,7 +119,7 @@ namespace VelsatBackendAPI.Data.Repositories
         {
             var combinado = new List<KilometrosRecorridos>();
 
-            foreach (var grupo in a.Concat(b).GroupBy(k => k.DeviceId))
+            foreach (var grupo in a.Concat(b).GroupBy(k => k.DeviceId).OrderBy(g => g.Key))
             {
                 double maximo = grupo.Max(k => k.Maximo);
                 double minimo = grupo.Min(k => k.Minimo);
@@ -176,26 +153,10 @@ namespace VelsatBackendAPI.Data.Repositories
                 };
             }
 
-            DateTime diaLimite = DateTime.Now.Date.AddDays(-7);
-            int unixLimite = DateUnix(diaLimite.ToString("dd/MM/yyyy") + " 23:59");
+            var datosHistoricos = ConsultarHistoricosKmAll(accountID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
+            var datosEventData = ConsultarEventDataKmAll(accountID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
 
-            List<KilometrosRecorridos> lista;
-
-            if (resultadoDias.UnixFechaFin <= unixLimite)
-            {
-                lista = ConsultarHistoricosKmAll(accountID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
-            }
-            else if (resultadoDias.UnixFechaInicio > unixLimite)
-            {
-                lista = ConsultarEventDataKmAll(accountID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
-            }
-            else
-            {
-                var datosHistoricos = ConsultarHistoricosKmAll(accountID, resultadoDias.UnixFechaInicio, unixLimite);
-                var datosEventData = ConsultarEventDataKmAll(accountID, unixLimite + 1, resultadoDias.UnixFechaFin);
-
-                lista = CombinarKilometros(datosHistoricos, datosEventData);
-            }
+            var lista = CombinarKilometros(datosHistoricos, datosEventData);
 
             var kilometrosReporting = new KilometrosReporting
             {
@@ -222,11 +183,6 @@ namespace VelsatBackendAPI.Data.Repositories
         {
             const string sql = "select tabla from historicos where timeini <= @FechafinUnix and timefin >= @FechainiUnix";
             var nombresTablas = _defaultConnection.Query<Historicos>(sql, new { FechainiUnix = unixFechaInicio, FechafinUnix = unixFechaFin }, transaction: _defaultTransaction).ToList();
-
-            if (nombresTablas.Count == 0)
-            {
-                return ConsultarEventDataKmAll(accountID, unixFechaInicio, unixFechaFin);
-            }
 
             var lista = new List<KilometrosRecorridos>();
 

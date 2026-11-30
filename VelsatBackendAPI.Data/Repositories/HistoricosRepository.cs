@@ -66,36 +66,23 @@ namespace VelsatBackendAPI.Data.Repositories
                 };
             }
 
-            // La depuración diaria mueve a historicos, con un retraso de 7 días, el registro
-            // del día calendario correspondiente (hoy - 7). Todo lo posterior a ese día
-            // (los últimos 6 días hasta hoy) aún no ha sido migrado y sigue en eventdata.
-            DateTime diaLimite = DateTime.Now.Date.AddDays(-7);
-            int unixLimite = DateUnix(diaLimite.ToString("dd/MM/yyyy") + " 23:59");
+            // La depuración mueve los registros de eventdata a las tablas de historicos, pero
+            // no se puede asumir en qué fecha lo hace. Por eso se consultan siempre ambos
+            // orígenes y se unen los resultados.
+            var datosHistoricos = ConsultarHistoricos(accountID, deviceID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
+            var datosEventData = ConsultarEventData(accountID, deviceID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
+
+            // Si un registro ya fue copiado a historicos pero aún no se borró de eventdata,
+            // se toma solo el de historicos.
+            var timestampsHistoricos = datosHistoricos.Select(t => t.Timestamp).ToHashSet();
 
             var datosReporting = new DatosReporting
             {
-                ListaTablas = new List<TablasReporting>()
+                ListaTablas = datosHistoricos
+                    .Concat(datosEventData.Where(t => !timestampsHistoricos.Contains(t.Timestamp)))
+                    .OrderBy(t => t.Timestamp)
+                    .ToList()
             };
-
-            if (resultadoDias.UnixFechaFin <= unixLimite)
-            {
-                datosReporting.ListaTablas = ConsultarHistoricos(accountID, deviceID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
-            }
-            else if (resultadoDias.UnixFechaInicio > unixLimite)
-            {
-                datosReporting.ListaTablas = ConsultarEventData(accountID, deviceID, resultadoDias.UnixFechaInicio, resultadoDias.UnixFechaFin);
-            }
-            else
-            {
-                // El rango solicitado cruza el límite de depuración: una parte está en
-                // historicos y la parte más reciente todavía está en eventdata.
-                var datosHistoricos = ConsultarHistoricos(accountID, deviceID, resultadoDias.UnixFechaInicio, unixLimite);
-                var datosEventData = ConsultarEventData(accountID, deviceID, unixLimite + 1, resultadoDias.UnixFechaFin);
-
-                datosReporting.ListaTablas.AddRange(datosHistoricos);
-                datosReporting.ListaTablas.AddRange(datosEventData);
-                datosReporting.ListaTablas = datosReporting.ListaTablas.OrderBy(t => t.Timestamp).ToList();
-            }
 
             for (int i = 0; i < datosReporting.ListaTablas.Count; i++)
             {
@@ -121,11 +108,6 @@ namespace VelsatBackendAPI.Data.Repositories
                 sql,
                 new { FechainiUnix = unixFechaInicio, FechafinUnix = unixFechaFin },
                 transaction: _defaultTransaction).ToList();
-
-            if (nombresTablas.Count == 0)
-            {
-                return ConsultarEventData(accountID, deviceID, unixFechaInicio, unixFechaFin);
-            }
 
             var lista = new List<TablasReporting>();
 
